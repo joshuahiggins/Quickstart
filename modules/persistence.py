@@ -814,7 +814,11 @@ def get_dummy_data(target):
             _DUMMY_CONFIG_CACHE = {}
 
     # Return a copy so callers can mutate safely without mutating cache
-    return copy.deepcopy(_DUMMY_CONFIG_CACHE.get(target, {}))
+    dummy = copy.deepcopy(_DUMMY_CONFIG_CACHE.get(target, {}))
+    if target == "settings" and isinstance(dummy, dict):
+        # Kometa's template shows ``release``, but its real default is None.
+        dummy["default_collection_order"] = None
+    return dummy
 
 
 def check_minimum_settings():

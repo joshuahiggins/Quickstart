@@ -326,11 +326,13 @@
               <span class="input-group-text" style="width: 265px; justify-content: space-between;">
                 Default Collection Order
                 <span class="text-info ms-3" data-bs-toggle="tooltip" data-bs-html="true" style="margin-left: 10px;"
-                  title="Set the collection_order for every collection run by Kometa unless the collection has a specific collection_order defined.">
+                  title="Set the collection_order for every collection run by Kometa unless the collection has a specific collection_order defined.<br><br><b>Default:</b> <code>None</code>">
                   <i class="bi bi-info-circle-fill"></i>
                 </span>
               </span>
               <select class="form-select" id="default_collection_order" name="default_collection_order">
+                <option value="" {% if not data['settings']['default_collection_order'] %}selected{% endif %}>None
+                  (default)</option>
                 <option value="added.asc" {% if data['settings']['default_collection_order']=='added.asc'
                   %}selected{% endif %}>Date Added (Ascending)</option>
                 <option value="added.desc" {% if data['settings']['default_collection_order']=='added.desc'

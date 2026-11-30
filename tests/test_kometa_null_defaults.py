@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -190,3 +191,67 @@ def test_sonarr_language_profile_schema_accepts_only_text_or_runtime_null(app, v
     properties = schema["definitions"]["sonarr-api"]["properties"]
     assert Draft7Validator(properties["language_profile"]).is_valid(value) is valid
     assert schema["definitions"]["sonarr-api-lib"]["properties"]["language_profile"]["type"] == "string"
+
+
+def _order_options(html):
+    select = re.search(r'<select class="form-select" id="default_collection_order".*?</select>', html, re.S).group(0)
+    return [(m.group(1), "selected" in m.group(2)) for m in re.finditer(r'<option value="([^"]*)"([^>]*)>', select)]
+
+
+def test_new_config_default_collection_order_is_none_not_kometa_template_release(app, isolated_config_dir):
+    # Kometa's config.yml.template shows ``release``; Kometa's real default is None.
+    assert persistence.get_dummy_data("settings")["default_collection_order"] is None
+
+
+def _render_settings_page(client, qs_module, monkeypatch, **overrides):
+    original = qs_module.persistence.retrieve_settings
+
+    def fake_retrieve_settings(target):
+        data = original(target)
+        if target == "150-settings":
+            data.setdefault("settings", {}).update(overrides)
+        return data
+
+    monkeypatch.setattr(qs_module.persistence, "retrieve_settings", fake_retrieve_settings)
+    resp = client.get("/step/150-settings")
+    assert resp.status_code == 200
+    return _order_options(resp.get_data(as_text=True))
+
+
+@pytest.mark.parametrize("overrides", [{}, {"default_collection_order": None}, {"default_collection_order": ""}])
+def test_settings_page_selects_none_first_when_order_is_unset(client, qs_module, monkeypatch, overrides):
+    options = _render_settings_page(client, qs_module, monkeypatch, **overrides)
+    assert options[0] == ("", True)
+    assert [value for value, selected in options if selected] == [""]
+
+
+@pytest.mark.parametrize("saved", ["release", "title.asc", "custom"])
+def test_settings_page_keeps_saved_collection_order(client, qs_module, monkeypatch, saved):
+    options = _render_settings_page(client, qs_module, monkeypatch, default_collection_order=saved)
+    assert options[0] == ("", False)
+    assert [value for value, selected in options if selected] == [saved]
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_unset_collection_order_exports_blank_key_never_text_none(value):
+    generated = exported_section("settings", {"cache": True, "default_collection_order": value})["settings"]
+    assert "default_collection_order" in generated
+    assert generated["default_collection_order"] is None
+
+
+def test_explicit_collection_order_is_exported_unchanged():
+    generated = exported_section("settings", {"cache": True, "default_collection_order": "title.asc"})["settings"]
+    assert generated["default_collection_order"] == "title.asc"
+
+
+@pytest.mark.parametrize("settings", [{"cache": True}, {"cache": True, "default_collection_order": None}])
+def test_import_without_collection_order_keeps_it_unset(app, settings):
+    with app.test_request_context():
+        payload, _report = importer.prepare_import_payload({"settings": dict(settings)}, set(), set())
+    assert not payload["settings"]["settings"].get("default_collection_order")
+
+
+def test_import_with_collection_order_keeps_value(app):
+    with app.test_request_context():
+        payload, _report = importer.prepare_import_payload({"settings": {"default_collection_order": "alpha"}}, set(), set())
+    assert payload["settings"]["settings"]["default_collection_order"] == "alpha"
